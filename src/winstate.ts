@@ -19,6 +19,17 @@ const PILL_CENTER_X = TAB_W / 2
 let state: WState = 'normal'
 let selfSizing = false
 let animating = false
+let animStartedAt = 0
+/** 动画锁：rAF 在窗口离屏/被遮挡时可能停发，锁超过 1.2s 视为陈旧强制释放，
+ *  避免一次卡死的动画把后续所有收起/唤回（含托盘点击）永久挡掉 */
+function animBusy(): boolean {
+  if (animating && Date.now() - animStartedAt > 1200) animating = false
+  return animating
+}
+function lockAnim() {
+  animating = true
+  animStartedAt = Date.now()
+}
 let suppressDockUntil = 0
 let lastRestoreAt = 0
 let lastSide: Side = 'right'
@@ -102,16 +113,22 @@ async function animateX(from: number, to: number, ms = 140) {
   const y = (await win.outerPosition()).y
   const t0 = performance.now()
   await new Promise<void>((resolve) => {
+    let done = false
+    const finish = () => { if (!done) { done = true; resolve() } }
     const step = async () => {
+      if (done) return
       const k = Math.min(1, (performance.now() - t0) / ms)
       const e = 1 - Math.pow(1 - k, 3)
       try {
         await win.setPosition(new PhysicalPosition(Math.round(from + (to - from) * e), y))
       } catch { /* 窗口已销毁 */ }
-      if (k < 1) requestAnimationFrame(step)
-      else resolve()
+      if (k < 1) setTimeout(step, 16)
+      else finish()
     }
-    requestAnimationFrame(step)
+    // 不用 rAF：窗口滑出屏幕/被遮挡时 rAF 可能停发，动画 Promise 永不 resolve
+    // 会把 animating 锁死，托盘唤回随之失效。setTimeout + 看门狗保证必然结束。
+    setTimeout(step, 0)
+    setTimeout(finish, ms + 400)
   })
 }
 
@@ -123,17 +140,21 @@ async function animateRectP(
   selfSizing = true
   const t0 = performance.now()
   await new Promise<void>((resolve) => {
+    let done = false
+    const finish = () => { if (!done) { done = true; resolve() } }
     const step = async () => {
+      if (done) return
       const k = Math.min(1, (performance.now() - t0) / ms)
       const e = 1 - Math.pow(1 - k, 3)
       try {
         await win.setSize(new PhysicalSize(Math.round(fw + (tw - fw) * e), Math.round(fh + (th - fh) * e)))
         await win.setPosition(new PhysicalPosition(Math.round(fx + (tx - fx) * e), Math.round(fy + (ty - fy) * e)))
       } catch { /* 窗口已销毁 */ }
-      if (k < 1) requestAnimationFrame(step)
-      else resolve()
+      if (k < 1) setTimeout(step, 16)
+      else finish()
     }
-    requestAnimationFrame(step)
+    setTimeout(step, 0)
+    setTimeout(finish, ms + 400)
   })
   setTimeout(() => { selfSizing = false }, 80)
 }
@@ -198,111 +219,122 @@ async function applyPillGeometry(instant = false) {
 async function snapPillToEdge(side: Side, cy: number) {
   const mon = await monInfo()
   if (!mon) return
-  animating = true
-  lastSide = side
-  dockSide = side
-  pillMode = 'dock'
-  state = `hidden-${side}`
-  setTabMode(true, side)
-  setPillDataset()
-  patchSettings({
-    edge: side,
-    pillMode: 'dock',
-    edgeY: Math.round(clampNum(cy, mon.y + PILL_D, mon.y + mon.h - PILL_D)),
-  })
-  await applyPillGeometry()
-  animating = false
+  lockAnim()
+  try {
+    lastSide = side
+    dockSide = side
+    pillMode = 'dock'
+    state = `hidden-${side}`
+    setTabMode(true, side)
+    setPillDataset()
+    patchSettings({
+      edge: side,
+      pillMode: 'dock',
+      edgeY: Math.round(clampNum(cy, mon.y + PILL_D, mon.y + mon.h - PILL_D)),
+    })
+    await applyPillGeometry()
+  } finally {
+    animating = false
+  }
 }
 
 /** 自由停靠到屏幕任意位置 */
 async function parkFree(x: number, y: number) {
   const mon = await monInfo()
   if (!mon) return
-  animating = true
-  pillMode = 'free'
-  setPillDataset()
-  patchSettings({
-    pillMode: 'free',
-    pillFree: { x, y },
-    edge: dockSide, // 保持 hidden 状态标记以便重启恢复贴片模式
-  })
-  await applyPillGeometry(true)
-  animating = false
+  lockAnim()
+  try {
+    pillMode = 'free'
+    setPillDataset()
+    patchSettings({
+      pillMode: 'free',
+      pillFree: { x, y },
+      edge: dockSide, // 保持 hidden 状态标记以便重启恢复贴片模式
+    })
+    await applyPillGeometry(true)
+  } finally {
+    animating = false
+  }
 }
 
 /** 最小化：滑出屏幕并半嵌入侧边栏 */
 export async function hideToEdge(side?: Side) {
-  if (isHidden() || animating) return
+  if (isHidden() || animBusy()) return
   const mon = await monInfo()
   if (!mon) return
-  animating = true
+  lockAnim()
+  try {
+    const pos = await win.outerPosition()
+    const l = await outerLogical()
+    const target: Side = side ?? (pos.x + l.w / 2 < mon.x + mon.w / 2 ? 'left' : 'right')
+    lastSide = target
+    dockSide = target
+    pillMode = 'dock'
+    state = `hidden-${target}`
 
-  const pos = await win.outerPosition()
-  const l = await outerLogical()
-  const target: Side = side ?? (pos.x + l.w / 2 < mon.x + mon.w / 2 ? 'left' : 'right')
-  lastSide = target
-  dockSide = target
-  pillMode = 'dock'
-  state = `hidden-${target}`
+    patchSettings({
+      x: pos.x, y: pos.y, // 冻结主窗位置
+      w: clampNum(l.w, 280, 560),
+      h: clampNum(l.h, MIN_H, MAX_H),
+      edge: target,
+      pillMode: 'dock',
+      edgeY: Math.round(clampNum(pos.y + l.h / 2, mon.y + PILL_D, mon.y + mon.h - PILL_D)),
+    })
 
-  patchSettings({
-    x: pos.x, y: pos.y, // 冻结主窗位置
-    w: clampNum(l.w, 280, 560),
-    h: clampNum(l.h, MIN_H, MAX_H),
-    edge: target,
-    pillMode: 'dock',
-    edgeY: Math.round(clampNum(pos.y + l.h / 2, mon.y + PILL_D, mon.y + mon.h - PILL_D)),
-  })
-
-  // 先滑出屏幕，再以半嵌入形态贴回边缘
-  const off = target === 'left' ? mon.x - l.w - 8 : mon.x + mon.w + 8
-  await animateX(pos.x, off)
-  setTabMode(true, target)
-  setPillDataset()
-  await applyPillGeometry(true)
-  animating = false
+    // 先滑出屏幕，再以半嵌入形态贴回边缘
+    const off = target === 'left' ? mon.x - l.w - 8 : mon.x + mon.w + 8
+    await animateX(pos.x, off)
+    setTabMode(true, target)
+    setPillDataset()
+    await applyPillGeometry(true)
+  } finally {
+    animating = false
+  }
 }
 
 export async function restoreFromEdge() {
-  if (!isHidden() || animating) return
+  if (!isHidden() || animBusy()) return
   // 用户主动唤回：退出挂起态（胶囊醒来）
   clearTimeout(suspendTimer)
   setSuspended(false)
   const mon = await monInfo()
   if (!mon) return
-  animating = true
-  pillMode = null
-  setTabMode(false)
-  document.body.dataset.pillDock = ''
-  document.body.dataset.pillMode = ''
-
-  const savedX = typeof settings().x === 'number' ? settings().x : mon.x + mon.w - 560 - 56
-  const savedY = typeof settings().y === 'number' ? settings().y : 140
-  const w = clampNum(settings().w ?? 322, 280, 560)
-  const h = clampNum(settings().h ?? 480, MIN_H, MAX_H)
-  const sc = mon.scale
-  const thr = Math.round(20 * sc)
-  // 若主窗口保存的位置在边缘停靠区内，自动往内挪开，防止恢复后又立刻触发自动吸附
-  let x = Math.max(mon.x + thr + 8, Math.min(savedX, mon.x + mon.w - w - thr - 8))
-  const y = Math.max(mon.y + 4, Math.min(savedY, mon.y + mon.h - h - 4))
-  patchSettings({ edge: null, pillMode: null, x, y })
-
-  // 抑制期间严禁 onMoved 把主窗口再吸回边缘
-  suppressDockUntil = Date.now() + 1500
-  const startX = dockSide === 'left' ? mon.x - w - 8 : mon.x + mon.w + 8
-  await win.setSize(new LogicalSize(w, h))
-  await win.setPosition(new PhysicalPosition(startX, y))
-  await animateX(startX, x)
+  lockAnim()
   try {
-    await win.setFocus()
-  } catch { /* 拒绝焦点也可 */ }
-  state = 'normal'
-  animating = false
-  lastRestoreAt = Date.now()
-  suppressDockUntil = Date.now() + 1500
-  // 恢复用户偏好：挂起期间为了钉在桌面上强制置顶，唤回后还原用户设置
-  try { await win.setAlwaysOnTop(settings().topmost !== false) } catch { /* ignore */ }
-  setTimeout(focusInput, 100)
+    pillMode = null
+    setTabMode(false)
+    document.body.dataset.pillDock = ''
+    document.body.dataset.pillMode = ''
+
+    const savedX = typeof settings().x === 'number' ? settings().x : mon.x + mon.w - 560 - 56
+    const savedY = typeof settings().y === 'number' ? settings().y : 140
+    const w = clampNum(settings().w ?? 322, 280, 560)
+    const h = clampNum(settings().h ?? 480, MIN_H, MAX_H)
+    const sc = mon.scale
+    const thr = Math.round(20 * sc)
+    // 若主窗口保存的位置在边缘停靠区内，自动往内挪开，防止恢复后又立刻触发自动吸附
+    let x = Math.max(mon.x + thr + 8, Math.min(savedX, mon.x + mon.w - w - thr - 8))
+    const y = Math.max(mon.y + 4, Math.min(savedY, mon.y + mon.h - h - 4))
+    patchSettings({ edge: null, pillMode: null, x, y })
+
+    // 抑制期间严禁 onMoved 把主窗口再吸回边缘
+    suppressDockUntil = Date.now() + 1500
+    const startX = dockSide === 'left' ? mon.x - w - 8 : mon.x + mon.w + 8
+    await win.setSize(new LogicalSize(w, h))
+    await win.setPosition(new PhysicalPosition(startX, y))
+    await animateX(startX, x)
+    try {
+      await win.setFocus()
+    } catch { /* 拒绝焦点也可 */ }
+    state = 'normal'
+    lastRestoreAt = Date.now()
+    suppressDockUntil = Date.now() + 1500
+    // 恢复用户偏好：挂起期间为了钉在桌面上强制置顶，唤回后还原用户设置
+    try { await win.setAlwaysOnTop(settings().topmost !== false) } catch { /* ignore */ }
+    setTimeout(focusInput, 100)
+  } finally {
+    animating = false
+  }
 }
 
 /** 启动时快速判断是否处于贴边隐藏态 */
@@ -332,7 +364,7 @@ export async function bootFromEdgeIfHidden() {
 
 /** 贴片态自愈：Snap/系统强改窗口尺寸后按当前形态扳回 */
 export async function ensurePill() {
-  if (!isHidden() || animating || pillDragging) return
+  if (!isHidden() || animBusy() || pillDragging) return
   const s = await win.outerSize()
   const sc = await win.scaleFactor()
   const wLogical = Math.round(s.width / sc)
@@ -376,7 +408,7 @@ export function isPillDragging() {
 }
 
 export function startPillDrag(e: PointerEvent) {
-  if (!isHidden() || pillDragging || animating) return
+  if (!isHidden() || pillDragging || animBusy()) return
   pillDragging = true
   pillMoved = false
   pillOffReady = false
@@ -455,7 +487,7 @@ async function reassertVisible() {
  * 2. 胶囊态 → 保持贴片并重新钉回置顶层
  * 3. 延迟多次补强拉起，确保 Windows 的隐藏动作结束后胶囊仍留在桌面上可见 */
 export async function onShowDesktop() {
-  if (animating) return
+  if (animBusy()) return
   setSuspended(true)
   suspendEnteredAt = Date.now()
 
@@ -494,7 +526,7 @@ export function onDesktopRestored() {
 
 /** 拖动结束：主窗口贴到左右边缘则隐藏；返回是否触发了停靠 */
 export async function checkDockAfterMove(): Promise<boolean> {
-  if (isHidden() || animating) return false
+  if (isHidden() || animBusy()) return false
   if (Date.now() < suppressDockUntil) return false
   const mon = await monInfo()
   if (!mon) return false
