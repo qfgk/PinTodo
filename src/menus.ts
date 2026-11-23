@@ -14,6 +14,23 @@ export interface MenuEntry {
 
 let openMenu: HTMLElement | null = null
 
+/** 截止星期选项：周一~周五共 5 个，从今天的星期排起（周末从下周一排起），统一 17:30。
+ *  纯函数，便于单测。offset 为距今天的天数。 */
+export function weekdayDueOptions(now: Date): { w: number; offset: number; ts: number }[] {
+  const dow = now.getDay() // 0 周日 … 6 周六
+  const isWeekday = dow >= 1 && dow <= 5
+  const startW = isWeekday ? dow : 1
+  const baseOff = isWeekday ? 0 : (1 - dow + 7) % 7 // 周末：距下周一的天数
+  const out: { w: number; offset: number; ts: number }[] = []
+  for (let i = 0; i < 5; i++) {
+    const w = ((startW - 1 + i) % 5) + 1
+    const offset = isWeekday ? (w - dow + 7) % 7 : baseOff + (w - 1)
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 17, 30, 0, 0)
+    out.push({ w, offset, ts: d.getTime() })
+  }
+  return out
+}
+
 export function closeMenus() {
   if (openMenu) {
     openMenu.remove()
@@ -35,23 +52,39 @@ export function popupMenu(entries: MenuEntry[], x: number, y: number) {
       continue
     }
     if (ent.datetime !== undefined) {
-      const row = h('div', 'ctx-datetime')
-      const inp = document.createElement('input')
-      inp.type = 'datetime-local'
-      inp.className = 'ctx-dt-input'
-      if (ent.datetime) {
-        const d = new Date(ent.datetime)
-        const p = (n: number) => String(n).padStart(2, '0')
-        inp.value = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+      // 星期选择：周一~周五，从今天的星期排起（周末则从下周一排起），统一 17:30
+      const row = h('div', 'ctx-weekdays')
+      const head = h('div', 'ctx-weekdays-head')
+      head.appendChild(h('span', 'ctx-label', ent.label ?? '选择星期'))
+      head.appendChild(h('span', 'ctx-weekdays-hint', '默认 17:30'))
+      row.appendChild(head)
+      const chips = h('div', 'ctx-weekday-chips')
+      const now = new Date()
+      const mondayOf = (t: number) => {
+        const d = new Date(t)
+        d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
+        d.setHours(0, 0, 0, 0)
+        return d.getTime()
       }
-      inp.addEventListener('change', () => {
-        const v = inp.value ? new Date(inp.value).getTime() : null
-        closeMenus()
-        ent.action?.(v ?? undefined)
-      })
-      inp.addEventListener('pointerdown', (e) => e.stopPropagation())
-      row.appendChild(h('span', 'ctx-label', ent.label ?? '选择日期'))
-      row.appendChild(inp)
+      const thisMonday = mondayOf(now.getTime())
+      const names = ['周一', '周二', '周三', '周四', '周五']
+      for (const opt of weekdayDueOptions(now)) {
+        const d = new Date(opt.ts)
+        const b = h('button', 'ctx-weekday')
+        if (ent.datetime != null && mondayOf(ent.datetime) === mondayOf(opt.ts) && new Date(ent.datetime).getDay() === opt.w) {
+          b.classList.add('on')
+        }
+        b.appendChild(h('span', 'ctx-weekday-name', names[opt.w - 1]))
+        const tag = opt.offset === 0 ? '今天' : mondayOf(opt.ts) > thisMonday ? '下周' : ''
+        b.appendChild(h('span', 'ctx-weekday-date', `${d.getMonth() + 1}/${d.getDate()}${tag ? ' ' + tag : ''}`))
+        b.title = `${names[opt.w - 1]} ${d.getMonth() + 1}月${d.getDate()}日 17:30`
+        b.addEventListener('click', () => {
+          closeMenus()
+          ent.action?.(opt.ts)
+        })
+        chips.appendChild(b)
+      }
+      row.appendChild(chips)
       m.appendChild(row)
       continue
     }

@@ -529,7 +529,7 @@ function dueQuickMenu(t: Task, x: number, y: number) {
     { label: '明天 9:00', action: () => S.setDue(t.id, dueAt(9, 1)) },
     { label: '明天 18:00', action: () => S.setDue(t.id, dueAt(18, 1)) },
     { label: '下周一 9:00', action: () => { const d = new Date(); const off = (8 - d.getDay()) % 8 || 7; S.setDue(t.id, dueAt(9, off)) } },
-    { label: '选择日期…', datetime: t.due, action: (v?: number) => S.setDue(t.id, v ?? null) },
+    { label: '选择星期…', datetime: t.due, action: (v?: number) => S.setDue(t.id, v ?? null) },
     ...(t.due ? [{ sep: true }, { label: '清除截止', danger: true, action: () => S.setDue(t.id, null) }] : []),
   ], x, y)
 }
@@ -568,7 +568,7 @@ function rowMenu(t: Task, x: number, y: number, beginEdit: () => void, openProg:
     { label: '明天 9:00', action: () => S.setDue(t.id, dueAt(9, 1)) },
     { label: '明天 18:00', action: () => S.setDue(t.id, dueAt(18, 1)) },
     { label: '下周一 9:00', action: () => { const d = new Date(); const off = (8 - d.getDay()) % 8 || 7; S.setDue(t.id, dueAt(9, off)) } },
-    { label: '选择日期…', datetime: t.due, action: (v?: number) => S.setDue(t.id, v ?? null) },
+    { label: '选择星期…', datetime: t.due, action: (v?: number) => S.setDue(t.id, v ?? null) },
     ...(t.due ? [{ label: '清除截止', action: () => S.setDue(t.id, null) }] : []),
     { sep: true },
     { label: '重复：每天', action: () => S.setRecur(t.id, 'daily') },

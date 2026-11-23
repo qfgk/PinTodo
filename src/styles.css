@@ -1689,16 +1689,28 @@ input, textarea {
 }
 .ctx-dot.icon { font-size: 13px; }
 .ctx-sep { height: 1px; margin: 5px 10px; background: var(--line); }
-.ctx-datetime { display: flex; align-items: center; gap: 8px; padding: 4px 8px; }
-.ctx-label { font-size: 12.5px; flex: 1; }
-.ctx-dt-input {
-  font-size: 11.5px;
-  color: var(--text);
+.ctx-weekdays { padding: 4px 8px 6px; }
+.ctx-weekdays-head { display: flex; align-items: baseline; gap: 8px; padding: 2px 2px 6px; }
+.ctx-weekdays-hint { font-size: 10.5px; color: var(--sub); }
+.ctx-weekday-chips { display: flex; gap: 4px; }
+.ctx-weekday {
+  flex: 1;
+  min-width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px 5px;
+  border-radius: 8px;
   background: var(--hover);
-  border-radius: 7px;
-  padding: 4px 6px;
-  color-scheme: light dark;
+  transition: background 0.1s ease, box-shadow 0.1s ease;
 }
+.ctx-weekday:hover { background: var(--accent-weak, var(--hover)); box-shadow: inset 0 0 0 1px var(--accent); }
+.ctx-weekday.on { background: var(--accent-weak, var(--hover)); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.ctx-weekday-name { font-size: 12px; font-weight: 600; color: var(--text); }
+.ctx-weekday.on .ctx-weekday-name { color: var(--accent); }
+.ctx-weekday-date { font-size: 10px; color: var(--sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ctx-label { font-size: 12.5px; flex: 1; }
 .prompt-title { font-size: 11.5px; color: var(--sub); padding: 3px 10px 6px; }
 .prompt-input {
   width: calc(100% - 12px);
