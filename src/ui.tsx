@@ -6,6 +6,7 @@ import * as S from './state'
 import { parseInput, dueLabel, priLabel, priClass, getTimeGroupKey } from './parse'
 import { SVG } from './icons'
 import { popupMenu } from './menus'
+import { DueDialog, MonthGrid, NewTaskDialog, type NewTask } from './task-dialogs'
 import * as W from './winstate'
 
 export { SVG, h } from './icons'
@@ -31,6 +32,9 @@ const [trashOpen, setTrashOpen] = createSignal(false)
 /** 历史视图：选中的日期（当日 0 点）与月份锚点 */
 const [historySel, setHistorySel] = createSignal<number | null>(null)
 const [historyMonth, setHistoryMonth] = createSignal<{ y: number; m: number } | null>(null)
+/** 已有事项改期；新建时的截止日期只保留在表单草稿中 */
+const [dueDialogTask, setDueDialogTask] = createSignal<Task | null>(null)
+const [newTaskDialogOpen, setNewTaskDialogOpen] = createSignal(false)
 
 /** 清单内时间分组折叠偏好记忆 */
 const [collapsedGroups, setCollapsedGroups] = createSignal<Record<string, boolean>>(
@@ -182,12 +186,15 @@ function InputRow(props: { ref?: (el: HTMLInputElement) => void }) {
   return (
     <>
       <div class="input-row">
-        <span class="plus" innerHTML={SVG.plus} />
+        <button class="new-task-btn" type="button" aria-haspopup="dialog" onClick={() => setNewTaskDialogOpen(true)}>
+          <span innerHTML={SVG.plus} />新建事项
+        </button>
         <input
           ref={(el) => { input = el; props.ref?.(el) }}
           type="text"
           class="new-input"
-          placeholder="添加待办… 支持 #标签 @清单 !1 明天18:00"
+          placeholder="快速添加，回车保存"
+          title="支持 #标签 @清单 !1 明天18:00，也可粘贴多行"
           onInput={() => setHint(input.value.trim() ? parseInput(input.value) : null)}
           onPaste={onPaste}
           onKeyDown={(e) => {
@@ -513,6 +520,10 @@ function TaskRow(props: { id: string }) {
 
 // ---------------- 弹出菜单 ----------------
 
+function calendarEntry(t: Task) {
+  return { label: '选择截止日期…', icon: SVG.cal, action: () => setDueDialogTask(t) }
+}
+
 function dueQuickMenu(t: Task, x: number, y: number) {
   const dueAt = (h: number, dayOffset = 0, min = 0) => {
     const d = new Date()
@@ -522,6 +533,7 @@ function dueQuickMenu(t: Task, x: number, y: number) {
   }
   const inMinutes = (m: number) => Date.now() + m * 60000
   popupMenu([
+    calendarEntry(t),
     { label: '推迟 15 分钟', action: () => S.setDue(t.id, inMinutes(15)) },
     { label: '推迟 1 小时', action: () => S.setDue(t.id, inMinutes(60)) },
     { sep: true },
@@ -546,6 +558,7 @@ function rowMenu(t: Task, x: number, y: number, beginEdit: () => void, openProg:
   }
   popupMenu([
     { label: t.d ? '标记为未完成' : '标记为完成', action: () => { S.toggleTask(t.id) } },
+    calendarEntry(t),
     { label: t.star ? '取消收藏打星' : '收藏打星', action: () => S.starTask(t.id) },
     { label: t.prog ? '更新当前进度…' : '反馈当前进度…', action: openProg },
     ...(t.prog ? [{ label: '清除当前进度', action: () => S.setProg(t.id, null) }] : []),
@@ -789,23 +802,14 @@ function HistoryPanel() {
     return map
   })
 
-  const cells = createMemo(() => {
+  const monthTotal = createMemo(() => {
     const { y, m } = ym()
-    const first = new Date(y, m, 1)
-    // 周一为一周之首：0..6
-    const offset = (first.getDay() + 6) % 7
-    const daysInMonth = new Date(y, m + 1, 0).getDate()
-    const out: ({ day: number; ts: number; cnt: number } | null)[] = []
-    for (let i = 0; i < offset; i++) out.push(null)
     const map = countByDay()
-    for (let d = 1; d <= daysInMonth; d++) {
-      const ts = new Date(y, m, d).getTime()
-      out.push({ day: d, ts, cnt: map.get(ts) ?? 0 })
-    }
-    return out
+    const days = new Date(y, m + 1, 0).getDate()
+    let total = 0
+    for (let d = 1; d <= days; d++) total += map.get(new Date(y, m, d).getTime()) ?? 0
+    return total
   })
-
-  const monthTotal = createMemo(() => cells().reduce((a, c) => a + (c?.cnt ?? 0), 0))
 
   const stepMonth = (delta: number) => {
     const { y, m } = ym()
@@ -817,8 +821,6 @@ function HistoryPanel() {
     setHistoryMonth({ y: now.getFullYear(), m: now.getMonth() })
     setHistorySel(startOfToday())
   }
-
-  const todayTs = startOfToday()
 
   return (
     <div class="cal-card">
@@ -842,31 +844,7 @@ function HistoryPanel() {
         />
         <button class="ib cal-nav" title="下个月" onClick={() => stepMonth(1)} innerHTML={SVG.chevR} />
       </div>
-      <div class="cal-wk">
-        <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
-      </div>
-      <div class="cal-grid">
-        <For each={cells()}>
-          {(c) => (
-            <Show when={c} fallback={<span class="cal-pad" />}>
-              <button
-                class="cal-day"
-                classList={{
-                  today: c!.ts === todayTs,
-                  sel: historySel() === c!.ts,
-                  has: c!.cnt > 0,
-                }}
-                onClick={() => setHistorySel(c!.ts)}
-              >
-                <span class="cal-num">{c!.day}</span>
-                <Show when={c!.cnt > 0}>
-                  <span class="cal-cnt">{c!.cnt > 9 ? '9+' : c!.cnt}</span>
-                </Show>
-              </button>
-            </Show>
-          )}
-        </For>
-      </div>
+      <MonthGrid year={ym().y} month={ym().m} selected={historySel()} counts={countByDay()} onSelect={setHistorySel} />
     </div>
   )
 }
@@ -1330,6 +1308,20 @@ export function MainApp() {
   }
   exportSearchToggle = toggleSearch
 
+  const createTask = (draft: NewTask) => {
+    const task = S.addTask(draft)
+    if (task.list !== currentList()) {
+      setCurrentList(task.list)
+      S.patchSettings({ lastList: task.list })
+    }
+    if (!matchFilter(task, query().trim().toLowerCase())) toggleSearch(false)
+    const group = getTimeGroupKey(task.due)
+    if (collapsedGroups()[group]) toggleTimeGroup(group)
+    setNewTaskDialogOpen(false)
+    setSelId(task.id)
+    toast('已创建事项')
+  }
+
   const footStats = createMemo(() => {
     // 只统计「当前清单里可见」的事项：次日归档的完成项不计入，保证与列表行数一致
     const today = startOfToday()
@@ -1397,7 +1389,7 @@ export function MainApp() {
 
   return (
     <>
-      <div class="card">
+      <div class="card" inert={newTaskDialogOpen() || dueDialogTask() !== null}>
         {/* 第一层：清单选择 + 窗口操作 */}
         <header class="head" data-tauri-drag-region>
           <button
@@ -1658,6 +1650,17 @@ export function MainApp() {
           </div>
         </Show>
       </div>
+      <Show when={newTaskDialogOpen()}>
+        <NewTaskDialog list={currentList()} lists={allLists()} onCreate={createTask} onClose={() => setNewTaskDialogOpen(false)} />
+      </Show>
+      <Show when={dueDialogTask()} keyed>
+        {(task) => (
+          <DueDialog due={task.due} onClose={() => setDueDialogTask(null)} onApply={(due) => {
+            S.setDue(task.id, due)
+            setDueDialogTask(null)
+          }} />
+        )}
+      </Show>
       <TabOverlay />
     </>
   )

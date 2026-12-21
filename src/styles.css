@@ -305,11 +305,12 @@ input, textarea {
 
 .input-row {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   margin: 8px 12px 0;
   height: 40px;
-  padding: 0 12px;
+  padding: 0 10px 0 5px;
   border-radius: 11px;
   background: var(--hover);
   box-shadow: inset 0 0 0 1px transparent;
@@ -319,14 +320,22 @@ input, textarea {
   background: var(--elev);
   box-shadow: inset 0 0 0 1.5px var(--accent), 0 4px 12px -4px var(--accent-weak);
 }
-.plus {
-  color: var(--faint);
-  font-size: 15px;
+.new-task-btn {
+  flex: none;
   display: inline-flex;
-  transition: color 0.15s ease, transform 0.15s var(--ease-spring);
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 9px 0 7px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 600;
 }
-.input-row:focus-within .plus { color: var(--accent); transform: rotate(90deg); }
-.new-input { flex: 1; font-size: 13px; }
+.new-task-btn span { display: inline-flex; font-size: 15px; }
+.new-task-btn:hover { background: var(--accent-hover); }
+.new-input { flex: 1; min-width: 0; font-size: 13px; }
 .new-input::placeholder { color: var(--faint); font-size: 12.5px; }
 
 .hint {
@@ -1341,6 +1350,92 @@ input, textarea {
   font-weight: 600;
 }
 
+/* ================= 新建事项 / 截止日历 ================= */
+.task-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: 10px;
+  border-radius: var(--radius);
+  background: rgba(12, 18, 34, 0.28);
+  overflow: hidden;
+}
+.task-overlay[hidden], body[data-mode='tab'] .task-overlay { display: none; }
+.task-dialog {
+  width: min(100%, 380px);
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--elev);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+[data-theme='dark'] .task-dialog { color-scheme: dark; }
+.task-dialog-head, .task-dialog-acts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 13px;
+}
+.task-dialog-head { font-size: 14px; font-weight: 700; }
+.task-dialog-head span, .task-due span { display: inline-flex; color: var(--accent); font-size: 15px; }
+.task-dialog-head .ib { margin-left: auto; width: 26px; height: 26px; }
+.task-fields { min-height: 0; overflow-y: auto; padding: 3px 13px 12px; }
+.task-fields > * + * { margin-top: 9px; }
+.task-fields label { display: grid; gap: 4px; min-width: 0; font-size: 11.5px; font-weight: 550; color: var(--text-2); }
+.task-fields :is(input, select, textarea, .task-due) {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 8px;
+  user-select: text;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--hover);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.task-fields select { padding: 0 5px; }
+.task-fields option { background: var(--elev); }
+.task-fields textarea { resize: vertical; min-height: 48px; line-height: 1.4; }
+.task-fields .task-due {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.task-fields .task-due:hover { background: var(--accent-weak); }
+.task-dialog :disabled { opacity: 0.52; cursor: not-allowed; }
+.task-dialog :focus-visible, .new-task-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.task-pair { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 8px; }
+.task-pair.schedule { grid-template-columns: minmax(0, 1fr) 77px; }
+.task-dialog-acts { justify-content: flex-end; border-top: 1px solid var(--line); }
+.task-dialog-acts .clear-done { margin-right: auto; }
+.task-dialog-acts .tag-done-btn:enabled:hover { background: var(--accent-hover); }
+.task-fields .cal-today { margin-left: auto; min-height: 24px; }
+.task-fields .cal-wk { color: var(--text-2); }
+.task-fields .cal-grid { margin-top: 4px; }
+.task-fields .cal-day.today:not(.sel) { background: var(--accent-softer); }
+.task-fields .due-summary { display: flex; align-items: center; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.task-fields .due-summary input { width: auto; max-width: 60%; }
+@media (max-width: 310px) {
+  .task-fields .task-due span { display: none; }
+  .task-fields .task-due { padding-inline: 5px; }
+}
+
 /* ================= 删除确认弹窗 ================= */
 .confirm-overlay {
   position: absolute;
@@ -1650,7 +1745,10 @@ input, textarea {
 .ctx-menu {
   position: fixed;
   min-width: 185px;
-  max-width: 250px;
+  max-width: min(290px, 100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   border-radius: 13px;
   background: var(--elev);
@@ -1693,9 +1791,10 @@ input, textarea {
 .ctx-weekdays-head { display: flex; align-items: baseline; gap: 8px; padding: 2px 2px 6px; }
 .ctx-weekdays-hint { font-size: 10.5px; color: var(--sub); }
 .ctx-weekday-chips { display: flex; gap: 4px; }
+.ctx-menu:has(.ctx-weekdays) { width: min(290px, 100vw - 16px); }
 .ctx-weekday {
   flex: 1;
-  min-width: 44px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;

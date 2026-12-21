@@ -9,7 +9,7 @@ export interface MenuEntry {
   radio?: boolean
   danger?: boolean
   icon?: string
-  datetime?: number | null // 显示日期选择行
+  datetime?: number | null // 工作日快捷行，null 表示尚无截止时间
 }
 
 let openMenu: HTMLElement | null = null
@@ -76,7 +76,8 @@ export function popupMenu(entries: MenuEntry[], x: number, y: number) {
         }
         b.appendChild(h('span', 'ctx-weekday-name', names[opt.w - 1]))
         const tag = opt.offset === 0 ? '今天' : mondayOf(opt.ts) > thisMonday ? '下周' : ''
-        b.appendChild(h('span', 'ctx-weekday-date', `${d.getMonth() + 1}/${d.getDate()}${tag ? ' ' + tag : ''}`))
+        b.appendChild(h('span', 'ctx-weekday-date', `${d.getMonth() + 1}/${d.getDate()}`))
+        if (tag) b.appendChild(h('span', 'ctx-weekday-date', tag))
         b.title = `${names[opt.w - 1]} ${d.getMonth() + 1}月${d.getDate()}日 17:30`
         b.addEventListener('click', () => {
           closeMenus()
@@ -107,14 +108,9 @@ export function popupMenu(entries: MenuEntry[], x: number, y: number) {
     m.appendChild(b)
   }
   document.body.appendChild(m)
-  // 定位：越界翻转
-  const r = m.getBoundingClientRect()
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-  if (x + r.width > vw - 8) x = Math.max(8, vw - r.width - 8)
-  if (y + r.height > vh - 8) y = Math.max(8, y - r.height - 4)
-  m.style.left = x + 'px'
-  m.style.top = y + 'px'
+  // 用布局尺寸定位，避免入场动画的 scale 导致菜单底部超出窗口。
+  m.style.left = Math.max(8, Math.min(x, window.innerWidth - m.offsetWidth - 8)) + 'px'
+  m.style.top = Math.max(8, Math.min(y, window.innerHeight - m.offsetHeight - 8)) + 'px'
   m.classList.add('show')
   openMenu = m
   document.addEventListener('pointerdown', onDocDown, true)

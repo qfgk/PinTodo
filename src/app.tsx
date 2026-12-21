@@ -187,6 +187,13 @@ function wireKeyboard() {
   window.addEventListener('keydown', (e) => {
     // window 上触发全局事件时 e.target 可能是 window/document（无 matches 方法），必须做实例判断
     const el = e.target instanceof Element ? e.target : document.activeElement
+    // 对话框及菜单内的按键不能触发底层选中项的完成、删除或收起。
+    if (document.querySelector('.task-dialog')) return
+    if (document.querySelector('.ctx-menu.show:not(.prompt)')) {
+      if (e.key === 'Escape') { e.preventDefault(); closeMenus() }
+      return
+    }
+    if (el?.closest('.new-task-btn') && (e.key === 'Enter' || e.key === ' ')) return
     const inInput = !!(el && el.matches('input, textarea'))
     // 关键修复：焦点在输入框/文本域内时，保留原生的 Ctrl+Z 文本撤销，不劫持为全局任务撤销！
     if (!inInput && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {

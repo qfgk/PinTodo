@@ -101,9 +101,10 @@ pub fn report_ready(phase: Option<String>) {
     }
 }
 
-/// 热键变更：落设置并重注册
+/// 热键变更：落设置并重注册。返回空串 = 两个热键都注册成功；
+/// 非空 = 被占用/非法的组合键清单（逗号分隔），前端提示用户换键。
 #[tauri::command]
-pub fn set_hotkeys(show: String, add: String, app: AppHandle) -> bool {
+pub fn set_hotkeys(show: String, add: String, app: AppHandle) -> String {
     {
         let st = app.state::<AppState>();
         let mut s = st.settings.lock().unwrap();
@@ -113,7 +114,12 @@ pub fn set_hotkeys(show: String, add: String, app: AppHandle) -> bool {
         }
         st.send(SaveReq::Settings(s.clone()));
     }
-    crate::hotkey::register(&app).is_ok()
+    let failed = crate::hotkey::register(&app);
+    failed
+        .iter()
+        .map(|s| s.split('：').next().unwrap_or(s))
+        .collect::<Vec<_>>()
+        .join("、")
 }
 
 #[tauri::command]

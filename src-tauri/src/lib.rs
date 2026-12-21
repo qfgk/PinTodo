@@ -65,7 +65,28 @@ pub fn run() {
             }
             setup_tray(app)?;
             mark(&mut log, "s_tray");
-            hotkey::register(app.handle())?;
+            // 热键被占用（如 Ctrl+Alt+A 被 QQ 截图占着）只记录 + 弹系统通知，绝不阻断启动——
+            // 之前这里 `?` 直接抛错，setup 失败 = 应用启动即闪退
+            let hotkey_failed = hotkey::register(app.handle());
+            if !hotkey_failed.is_empty() {
+                if let Some(f) = log.as_mut() {
+                    let _ = writeln!(f, "hotkey_failed {}", hotkey_failed.join(" | "));
+                }
+                use tauri_plugin_notification::NotificationExt;
+                let combos = hotkey_failed
+                    .iter()
+                    .map(|s| s.split('：').next().unwrap_or(s))
+                    .collect::<Vec<_>>()
+                    .join("、");
+                let _ = app
+                    .notification()
+                    .builder()
+                    .title("PinTodo 有全局热键不可用")
+                    .body(format!(
+                        "{combos} 已被其他程序占用（常见于 QQ 等软件的截图热键）。请修改占用方的快捷键，或在 PinTodo 的 settings.json 里更换。"
+                    ))
+                    .show();
+            }
             mark(&mut log, "s_key");
             data::spawn_reminder_loop(app.handle().clone());
             desktop_monitor::start_desktop_monitor(app.handle().clone());
@@ -141,6 +162,15 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
+            // 诊断：记录所有托盘事件，定位「点托盘无反应」是事件没到还是过滤掉了
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(crate::data::data_dir().join("tray.log"))
+            {
+                use std::io::Write;
+                let _ = writeln!(f, "{:?}", event);
+            }
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
